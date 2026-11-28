@@ -1,5 +1,5 @@
 /*
-  @UPDATEURL: https://raw.githubusercontent.com/AvaLilac/ProfileConnections/refs/heads/main/ProfileConnections.js
+  @UPDATEURL: https://codeberg.org/AvaLilac/Ava-s-AviaClient-Plugins/raw/branch/main/FluxerPlugins/ProfileConnections.js
   @VERSION: 1.0
 */
 
