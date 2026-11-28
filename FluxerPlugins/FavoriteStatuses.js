@@ -1,28 +1,111 @@
 /*
   @UPDATEURL: https://codeberg.org/AvaLilac/Ava-s-AviaClient-Plugins/raw/branch/main/FluxerPlugins/FavoriteStatuses.js
-  @VERSION: 1.1
+  @VERSION: 1.2
 */
-
 
 (function() {
     if (window.__FAVORITE_STATUSES__) return;
     window.__FAVORITE_STATUSES__ = true;
 
-    const STORAGE_KEY = "fav_status";
+    const STORAGE_KEY = "fav_statuses";
 
     let pending = false;
+    let currentUserId = null;
 
-    const getFavs = () => {
+    const getUserId = () => {
+        const userId = localStorage.getItem("userId");
+        return typeof userId === "string" && userId.trim() ? userId.trim() : null;
+    };
+
+    const getStoredFavs = () => {
         try {
             const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-            return Array.isArray(data) ? data.filter(item => typeof item === "string") : [];
+            return Array.isArray(data) ?
+                data.filter(item =>
+                    item &&
+                    typeof item.userId === "string" &&
+                    typeof item.status === "string"
+                ) :
+                [];
         } catch {
             return [];
         }
     };
 
+    const getFavs = () => {
+        if (!currentUserId) return [];
+        return getStoredFavs()
+            .filter(item => item.userId === currentUserId)
+            .map(item => item.status);
+    };
+
     const setFavs = data => {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        if (!currentUserId) return;
+
+        const otherAccounts = getStoredFavs().filter(item => item.userId !== currentUserId);
+        const currentAccount = [...new Set(data.filter(item => typeof item === "string"))]
+            .map(status => ({
+                userId: currentUserId,
+                status
+            }));
+
+        localStorage.setItem(STORAGE_KEY, JSON.stringify([...otherAccounts, ...currentAccount]));
+    };
+
+    const isCurrentUserRequest = input => {
+        let url = "";
+
+        try {
+            url = typeof input === "string" || input instanceof URL ?
+                String(input) :
+                input?.url || "";
+            url = decodeURIComponent(url);
+        } catch {
+            url = String(input || "");
+        }
+
+        return /\/api\/v1\/users\/@me(?:[/?#]|$)/i.test(url);
+    };
+
+    const refreshAccount = () => {
+        const nextUserId = getUserId();
+        if (nextUserId === currentUserId) return;
+
+        currentUserId = nextUserId;
+
+        document.querySelectorAll('[data-flx="user.custom-status-modal.modal-root"]').forEach(modal => {
+            renderFavorites(modal);
+            updateStar(modal);
+        });
+    };
+
+    const installAccountDetection = () => {
+        if (window.__FAVORITE_STATUSES_ACCOUNT_DETECTION__) return;
+        window.__FAVORITE_STATUSES_ACCOUNT_DETECTION__ = true;
+
+        if (typeof window.fetch === "function") {
+            const originalFetch = window.fetch;
+
+            window.fetch = function(...args) {
+                const result = originalFetch.apply(this, args);
+                if (isCurrentUserRequest(args[0])) refreshAccount();
+                return result;
+            };
+        }
+
+        const originalOpen = XMLHttpRequest.prototype.open;
+        const originalSend = XMLHttpRequest.prototype.send;
+
+        XMLHttpRequest.prototype.open = function(method, url, ...args) {
+            this.__aviaFavoriteStatusesIsMeRequest = isCurrentUserRequest(url);
+            return originalOpen.call(this, method, url, ...args);
+        };
+
+        XMLHttpRequest.prototype.send = function(...args) {
+            const result = originalSend.apply(this, args);
+            if (this.__aviaFavoriteStatusesIsMeRequest) refreshAccount();
+            return result;
+        };
     };
 
     function injectStyles() {
@@ -429,6 +512,8 @@
     }
 
     function start() {
+        currentUserId = getUserId();
+        installAccountDetection();
         injectStyles();
         processModal();
 
