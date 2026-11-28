@@ -1,6 +1,6 @@
 /*
   @UPDATEURL: https://codeberg.org/AvaLilac/Ava-s-AviaClient-Plugins/raw/branch/main/FluxerPlugins/AutoCapitalize.js
-  @VERSION: 1.1
+  @VERSION: 1.2
 */
 
 (function () {
@@ -35,10 +35,14 @@
     function capitalizeContent(content) {
         if (typeof content !== "string" || !content) return content;
 
-        return content.replace(
-            /(^[ \t]*|[.!?]\s+|\n[ \t]*)([a-z])/g,
-            (match, prefix, character) => prefix + character.toUpperCase()
-        );
+        return content.split(/(https?:\/\/\S+)/gi).map((part, index) => {
+            if (index % 2 === 1) return part;
+
+            return part.replace(
+                /(^[ \t]*|[.!?]\s+|\n[ \t]*)([a-z])/g,
+                (match, prefix, character) => prefix + character.toUpperCase()
+            );
+        }).join("");
     }
 
     function modifyBody(body) {
