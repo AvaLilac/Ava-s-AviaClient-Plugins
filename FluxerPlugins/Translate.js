@@ -1,6 +1,6 @@
 /*
   @UPDATEURL: https://codeberg.org/AvaLilac/Ava-s-AviaClient-Plugins/raw/branch/main/FluxerPlugins/Translate.js
-  @VERSION: 1.3
+  @VERSION: 1.4
 */
 
 (function() {
@@ -52,17 +52,35 @@
     async function translateWithDetect(text, forceLang = null) {
         try {
             const target = forceLang || TARGET_LANG;
-            const url =
-                `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${target}&dt=t&q=${encodeURIComponent(text)}`;
-            const res = await originalFetch(url);
+            const url = new URL("https://translate-pa.googleapis.com/v1/translate");
+            url.searchParams.set("params.client", "gtx");
+            url.searchParams.set("query.source_language", "auto");
+            url.searchParams.set("query.target_language", target);
+            url.searchParams.set("query.text", text);
+            url.searchParams.append("data_types", "TRANSLATION");
+            url.searchParams.append("data_types", "SENTENCE_SPLITS");
+            url.searchParams.append("data_types", "BILINGUAL_DICTIONARY_FULL");
+            url.searchParams.set("key", "AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA");
+
+            const res = await originalFetch(url.toString());
+            if (!res.ok) throw new Error(`Google Translate returned HTTP ${res.status}`);
+
             const data = await res.json();
-            const detectedLang = data?.[2];
-            const translated = data?.[0]?.map(x => x[0]).join("") || text;
+            const translated = data?.translation;
+            if (typeof translated !== "string" || !translated) return null;
+
+            const detectedLang =
+                data?.sourceLanguage ||
+                data?.source_language ||
+                data?.detectedSourceLanguage ||
+                "";
+
             return {
                 translated,
                 detectedLang
             };
-        } catch {
+        } catch (error) {
+            console.error("[Avia Translate] Translation request failed:", error);
             return null;
         }
     }
