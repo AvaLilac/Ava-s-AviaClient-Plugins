@@ -1,18 +1,20 @@
 /*
   @UPDATEURL: https://codeberg.org/AvaLilac/Ava-s-AviaClient-Plugins/raw/branch/main/FluxerPlugins/Translate.js
-  @VERSION: 1.4
+  @VERSION: 1.5
 */
 
 (function() {
     if (window.__AVIA_TRANSLATE__) return;
     window.__AVIA_TRANSLATE__ = true;
 
-    const STORAGE_LANG = "avia_translate";
+    const STORAGE_INCOMING_TO = "avia_translate";
+    const STORAGE_INCOMING_FROM = "avia_translate_incoming_from";
+    const STORAGE_OUTGOING_FROM = "avia_translate_outgoing_from";
+    const STORAGE_OUTGOING_TO = "avia_translate_outgoing_to";
+    const STORAGE_OUTGOING = "avia_translate_messages";
 
-    const savedLang = localStorage.getItem(STORAGE_LANG);
-    let TARGET_LANG = savedLang === null ? "" : savedLang;
-
-    const originalFetch = window.fetch.bind(window);
+    const AUTO = "auto";
+    const DEFAULT_LANG = "en";
 
     const languages = {
         af: "Afrikaans",
@@ -49,12 +51,62 @@
         vi: "Vietnamese"
     };
 
-    async function translateWithDetect(text, forceLang = null) {
+    function readSetting(key, {
+        allowAuto,
+        fallback
+    }) {
+        let value = null;
         try {
-            const target = forceLang || TARGET_LANG;
+            value = localStorage.getItem(key);
+        } catch {}
+
+        if (allowAuto && value === AUTO) return AUTO;
+        if (value && languages[value]) return value;
+        return fallback;
+    }
+
+    function writeSetting(key, value) {
+        try {
+            localStorage.setItem(key, value);
+        } catch (error) {
+            console.error("[Avia Translate] Could not save setting:", error);
+        }
+    }
+
+    let INCOMING_FROM = readSetting(STORAGE_INCOMING_FROM, {
+        allowAuto: true,
+        fallback: AUTO
+    });
+    let INCOMING_TO = readSetting(STORAGE_INCOMING_TO, {
+        allowAuto: false,
+        fallback: DEFAULT_LANG
+    });
+
+    let OUTGOING_FROM = readSetting(STORAGE_OUTGOING_FROM, {
+        allowAuto: true,
+        fallback: AUTO
+    });
+    let OUTGOING_TO = readSetting(STORAGE_OUTGOING_TO, {
+        allowAuto: false,
+        fallback: DEFAULT_LANG
+    });
+
+    let OUTGOING_ENABLED = false;
+    try {
+        OUTGOING_ENABLED = localStorage.getItem(STORAGE_OUTGOING) === "true";
+    } catch {}
+
+    const originalFetch = window.fetch.bind(window);
+
+    function baseLang(code) {
+        return String(code || "").toLowerCase().split("-")[0];
+    }
+
+    async function translateWithDetect(text, target, source = AUTO) {
+        try {
             const url = new URL("https://translate-pa.googleapis.com/v1/translate");
             url.searchParams.set("params.client", "gtx");
-            url.searchParams.set("query.source_language", "auto");
+            url.searchParams.set("query.source_language", source || AUTO);
             url.searchParams.set("query.target_language", target);
             url.searchParams.set("query.text", text);
             url.searchParams.append("data_types", "TRANSLATION");
@@ -73,7 +125,7 @@
                 data?.sourceLanguage ||
                 data?.source_language ||
                 data?.detectedSourceLanguage ||
-                "";
+                (source && source !== AUTO ? source : "");
 
             return {
                 translated,
@@ -85,580 +137,298 @@
         }
     }
 
-    const MODAL_HOST_ID = "avia-translate-modal-host";
-    const MODAL_CLOSE_MS = 150;
-
-    const MODAL_CSS = `
-    * {
-        box-sizing: border-box;
-    }
-
-    .overlay {
-        position: absolute;
-        inset: 0;
-        z-index: 100000;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-        background: rgba(0, 0, 0, 0.65);
-        pointer-events: auto;
-        font-family: Arial, Helvetica, sans-serif;
-        color: #f2f3f5;
-    }
-
-    .modal {
-        width: 100%;
-        max-width: 440px;
-        max-height: calc(100% - 48px);
-        overflow: hidden;
-        display: flex;
-        flex-direction: column;
-        background: #23252a;
-        color: #f2f3f5;
-        border: 1px solid #ffffff12;
-        border-radius: 12px;
-        box-shadow: 0 10px 30px #00000060;
-    }
-
-    .overlay.closing {
-        pointer-events: none;
-        animation: fade-out ${MODAL_CLOSE_MS}ms ease-in forwards;
-    }
-
-    .overlay.closing .modal {
-        animation: modal-out ${MODAL_CLOSE_MS}ms ease-in forwards;
-    }
-
-    .header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        padding: 20px 24px 0;
-    }
-
-    .title {
-        margin: 0;
-        color: #f2f3f5;
-        font-size: 20px;
-        font-weight: 700;
-        line-height: 1.25;
-    }
-
-    .close {
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 32px;
-        height: 32px;
-        padding: 0;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: #949ba4;
-        font-size: 24px;
-        line-height: 1;
-        cursor: pointer;
-    }
-
-    .close:hover {
-        background: #ffffff12;
-        color: #ffffff;
-    }
-
-    .description {
-        margin: 8px 24px 20px;
-        color: #b5bac1;
-        font-size: 14px;
-        line-height: 1.4;
-    }
-
-    .body {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-        padding: 0 24px 24px;
-        overflow-y: auto;
-        min-height: 0;
-    }
-
-    .field {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        min-width: 0;
-    }
-
-    .label {
-        color: #f2f3f5;
-        font-size: 14px;
-        font-weight: 600;
-    }
-
-    .input {
-        width: 100%;
-        min-height: 42px;
-        padding: 10px 12px;
-        border: 1px solid #ffffff20;
-        border-radius: 6px;
-        outline: none;
-        background: #1e1f22;
-        color: #f2f3f5;
-        font-family: inherit;
-        font-size: 14px;
-        transition: border-color 120ms ease;
-    }
-
-    .input::placeholder {
-        color: #949ba4;
-    }
-
-    .input:focus {
-        border-color: #5865f2;
-    }
-
-    .empty {
-        display: none;
-        color: #b5bac1;
-        font-size: 14px;
-        line-height: 1.4;
-    }
-
-    .empty.visible {
-        display: block;
-    }
-
-    .footer {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 8px;
-        padding: 16px 24px;
-        background: #292b30;
-    }
-
-    .button {
-        min-height: 38px;
-        min-width: 80px;
-        padding: 0 16px;
-        border: 0;
-        border-radius: 6px;
-        color: #ffffff;
-        font-family: inherit;
-        font-size: 14px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: background 120ms ease, opacity 120ms ease;
-    }
-
-    .button.primary {
-        background: #5865f2;
-    }
-
-    .button.primary:hover {
-        background: #4752c4;
-    }
-
-    .switch-group {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        max-height: 320px;
-        overflow-y: auto;
-        padding-right: 4px;
-    }
-
-    .item {
-        display: flex;
-        align-items: center;
-        flex-shrink: 0;
-        padding: 10px 12px;
-        border: 1px solid #ffffff20;
-        border-radius: 6px;
-        background: #1e1f22;
-    }
-
-    .item[hidden] {
-        display: none;
-    }
-
-    .item-content {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        width: 100%;
-        min-width: 0;
-    }
-
-    .item-label {
-        flex: 1;
-        min-width: 0;
-        color: #f2f3f5;
-        font-size: 14px;
-        font-weight: 500;
-        text-align: left;
-        user-select: none;
-    }
-
-    .label-text {
-        overflow-wrap: anywhere;
-    }
-
-    .switch-container {
-        display: flex;
-        flex-shrink: 0;
-        align-items: center;
-    }
-
-    .switch {
-        position: relative;
-        flex-shrink: 0;
-        width: 42px;
-        height: 24px;
-        padding: 0;
-        border: 0;
-        border-radius: 12px;
-        background: #4e5058;
-        cursor: pointer;
-        transition: background 120ms ease;
-    }
-
-    .switch[data-state="checked"] {
-        background: #5865f2;
-    }
-
-    .switch:focus-visible {
-        outline: 2px solid #949cf7;
-        outline-offset: 2px;
-    }
-
-    .switch-thumb {
-        position: absolute;
-        top: 3px;
-        left: 3px;
-        width: 18px;
-        height: 18px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 50%;
-        background: #ffffff;
-        color: #4e5058;
-        transition: transform 120ms ease, color 120ms ease;
-    }
-
-    .switch-thumb[data-state="checked"] {
-        transform: translateX(18px);
-        color: #5865f2;
-    }
-
-    @keyframes fade-out {
-        from { opacity: 1; }
-        to { opacity: 0; }
-    }
-
-    @keyframes modal-out {
-        from {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-        }
-        to {
-            opacity: 0;
-            transform: translateY(8px) scale(0.98);
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .switch,
-        .switch-thumb {
-            transition: none;
-        }
-    }
-
-    @media (max-width: 480px) {
-        .overlay {
-            padding: 16px;
-        }
-
-        .header {
-            padding: 18px 18px 0;
-        }
-
-        .description {
-            margin: 8px 18px 18px;
-        }
-
-        .body {
-            padding: 0 18px 20px;
-        }
-
-        .footer {
-            padding: 14px 18px;
-        }
-    }
-`;
-
-    const SWITCH_ICON_UNCHECKED = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.52a12,12,0,0,1,17,17L145,128Z"></path></svg>`;
-    const SWITCH_ICON_CHECKED = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z"></path></svg>`;
-
-    let switchCounter = 0;
-
-    function createSwitchItem({
-        label,
-        checked = false,
-        onToggle = () => {}
-    }) {
-        const uid = `avia-translate-switch-${++switchCounter}`;
-
-        const item = document.createElement("div");
-        item.className = "item";
-
-        const content = document.createElement("div");
-        content.className = "item-content";
-
-        const labelEl = document.createElement("div");
-        labelEl.className = "item-label";
-
-        const labelText = document.createElement("span");
-        labelText.className = "label-text";
-        labelText.id = `${uid}-label`;
-        labelText.textContent = label;
-        labelEl.appendChild(labelText);
-
-        const container = document.createElement("div");
-        container.className = "switch-container";
-
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "switch";
-        button.setAttribute("role", "switch");
-        button.value = "on";
-        button.id = `${uid}-switch`;
-        button.setAttribute("aria-labelledby", labelText.id);
-
-        const thumb = document.createElement("span");
-        thumb.className = "switch-thumb";
-        button.appendChild(thumb);
-        container.appendChild(button);
-
-        function setChecked(value) {
-            checked = !!value;
-            const state = checked ? "checked" : "unchecked";
-            button.setAttribute("aria-checked", String(checked));
-            button.setAttribute("data-state", state);
-            thumb.setAttribute("data-state", state);
-            thumb.innerHTML = checked ? SWITCH_ICON_CHECKED : SWITCH_ICON_UNCHECKED;
-        }
-
-        setChecked(checked);
-
-        button.addEventListener("click", () => onToggle(!checked));
-
-        content.appendChild(labelEl);
-        content.appendChild(container);
-        item.appendChild(content);
-
-        return {
-            item,
-            button,
-            setChecked,
-            isChecked: () => checked
-        };
-    }
-
-    function closeTranslateModal() {
-        const host = document.getElementById(MODAL_HOST_ID);
-        if (!host) return;
-
-        if (host.dataset.closing === "true") return;
-        host.dataset.closing = "true";
-
-        const overlay = host.shadowRoot?.querySelector(".overlay");
-        const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
-        if (!overlay || reduceMotion) {
-            host.remove();
-            return;
-        }
-
-        overlay.classList.add("closing");
-        setTimeout(() => host.remove(), MODAL_CLOSE_MS);
-    }
-
-    function openTranslateModal() {
-        if (document.getElementById(MODAL_HOST_ID)) {
-            closeTranslateModal();
-            return;
-        }
-
-        const titlebar = document.querySelector('[data-flx="app.native-titlebar.titlebar"]') || document.querySelector("[data-native-titlebar]");
-        const titlebarHeight = titlebar?.getBoundingClientRect().height || 0;
-
-        const host = document.createElement("div");
-        host.id = MODAL_HOST_ID;
-        Object.assign(host.style, {
-            position: "fixed",
-            top: `${titlebarHeight}px`,
-            right: "0",
-            bottom: "0",
-            left: "0",
-            zIndex: "100000",
-            pointerEvents: "none"
-        });
-
-        const shadow = host.attachShadow({
-            mode: "open"
-        });
-
-        const style = document.createElement("style");
-        style.textContent = MODAL_CSS;
-        shadow.appendChild(style);
-
-        const overlay = document.createElement("div");
-        overlay.className = "overlay";
-
-        const modal = document.createElement("div");
-        modal.className = "modal";
-        modal.setAttribute("role", "dialog");
-        modal.setAttribute("aria-modal", "true");
-        modal.setAttribute("aria-labelledby", "avia-translate-modal-title");
-
-        const header = document.createElement("div");
-        header.className = "header";
-
-        const title = document.createElement("h2");
-        title.className = "title";
-        title.id = "avia-translate-modal-title";
-        title.textContent = "Avia Translate";
-
-        const closeButton = document.createElement("button");
-        closeButton.type = "button";
-        closeButton.className = "close";
-        closeButton.setAttribute("aria-label", "Close");
-        closeButton.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" height="24px" width="24px" fill="#e3e3e3"><path d="M6.4,19L5,17.6L10.6,12L5,6.4L6.4,5L12,10.6L17.6,5L19,6.4L13.4,12L19,17.6L17.6,19L12,13.4L6.4,19Z"/></svg>`;
-
-        const description = document.createElement("p");
-        description.className = "description";
-        description.textContent = "Choose the language that messages are translated into.";
-
-        const body = document.createElement("div");
-        body.className = "body";
-
-        const footer = document.createElement("div");
-        footer.className = "footer";
-
-        header.appendChild(title);
-        header.appendChild(closeButton);
-        modal.appendChild(header);
-        modal.appendChild(description);
-        modal.appendChild(body);
-        modal.appendChild(footer);
-        overlay.appendChild(modal);
-        shadow.appendChild(overlay);
-
-        const searchField = document.createElement("div");
-        searchField.className = "field";
-
-        const searchLabel = document.createElement("div");
-        searchLabel.className = "label";
-        searchLabel.textContent = "Language";
-
-        const search = document.createElement("input");
-        search.id = "avia-translate-search";
-        search.setAttribute("aria-label", "Language");
-        search.className = "input";
-        search.type = "text";
-        search.placeholder = "Search language...";
-        search.autocomplete = "off";
-        search.spellcheck = false;
-
-        searchField.appendChild(searchLabel);
-        searchField.appendChild(search);
-
-        const group = document.createElement("div");
-        group.className = "switch-group";
-
-        const empty = document.createElement("div");
-        empty.className = "empty";
-        empty.textContent = "No languages found.";
-
-        const entries = Object.entries(languages)
-            .sort((a, b) => a[1].localeCompare(b[1]))
-            .map(([code, name]) => {
-                const sw = createSwitchItem({
-                    label: name,
-                    checked: code === TARGET_LANG,
-                    onToggle: (wanted) => {
-                        TARGET_LANG = wanted ? code : "";
-                        localStorage.setItem(STORAGE_LANG, TARGET_LANG);
-                        entries.forEach(entry => entry.sw.setChecked(entry.code === TARGET_LANG));
-                    }
-                });
-                group.appendChild(sw.item);
-                return {
-                    code,
-                    name,
-                    sw
-                };
-            });
-
-        search.addEventListener("input", () => {
-            const q = search.value.trim().toLowerCase();
-            let visible = 0;
-            entries.forEach(entry => {
-                const match = !q || entry.name.toLowerCase().includes(q);
-                entry.sw.item.hidden = !match;
-                if (match) visible++;
-            });
-            empty.classList.toggle("visible", visible === 0);
-        });
-
-        search.addEventListener("paste", (e) => {
-            if (!e.defaultPrevented) return;
-            const text = (e.clipboardData?.getData("text/plain") || "").replace(/[\r\n]+/g, " ").trim();
-            if (!text) return;
-            const start = search.selectionStart ?? search.value.length;
-            const end = search.selectionEnd ?? search.value.length;
-            search.setRangeText(text, start, end, "end");
-            search.dispatchEvent(new Event("input", {
-                bubbles: true
-            }));
-        });
-
-        body.appendChild(searchField);
-        body.appendChild(group);
-        body.appendChild(empty);
-
-        const doneButton = document.createElement("button");
-        doneButton.type = "button";
-        doneButton.className = "button primary";
-        doneButton.textContent = "Done";
-        doneButton.addEventListener("click", closeTranslateModal);
-        footer.appendChild(doneButton);
-
-        closeButton.addEventListener("click", closeTranslateModal);
-
-        overlay.addEventListener("mousedown", (event) => {
-            if (event.target === overlay) closeTranslateModal();
-        });
-
-        host.addEventListener("keydown", (event) => {
-            event.stopPropagation();
-            if (event.key === "Escape") {
-                event.preventDefault();
-                closeTranslateModal();
+    const MESSAGE_ENDPOINT = /\/api\/v\d+\/channels\/\d+\/messages(?:[?#]|$)/;
+    const OUTGOING_TIMEOUT_MS = 8000;
+
+    const PROTECTED_PARTS = new RegExp(
+        "(" + [
+            "```[\\s\\S]*?```",
+            "`[^`\\n]+`",
+            "https?:\\/\\/\\S+",
+            "<a?:\\w+:\\d+>",
+            "<[@#][!&]?\\d+>",
+            "<t:\\d+(?::[a-zA-Z])?>",
+            "@everyone",
+            "@here"
+        ].join("|") + ")",
+        "g"
+    );
+
+    function isMessageRequest(url) {
+        let value = String(url);
+
+        for (let i = 0; i < 3; i++) {
+            if (MESSAGE_ENDPOINT.test(value)) return true;
+
+            try {
+                value = decodeURIComponent(value);
+            } catch {
+                break;
             }
-        });
+        }
 
-        ["paste", "copy", "cut", "keyup", "keypress"].forEach((type) => {
-            host.addEventListener(type, (event) => event.stopPropagation());
-        });
+        return MESSAGE_ENDPOINT.test(value);
+    }
 
-        document.body.appendChild(host);
-        search.focus();
+    function withTimeout(promise, ms) {
+        return Promise.race([
+            promise,
+            new Promise((resolve) => setTimeout(() => resolve(null), ms))
+        ]);
+    }
+
+    async function translateOutgoingText(content) {
+        const target = OUTGOING_TO;
+        const source = OUTGOING_FROM;
+        if (!target) return null;
+
+        const parts = content.split(PROTECTED_PARTS);
+
+        const translatedParts = await Promise.all(parts.map(async (part, index) => {
+            if (index % 2 === 1) return part;
+
+            const core = part.trim();
+            if (!core || !/\p{L}/u.test(core)) return part;
+
+            const lead = part.match(/^\s*/)[0];
+            const trail = part.match(/\s*$/)[0];
+
+            const result = await translateWithDetect(core, target, source);
+            if (!result) throw new Error("translation failed");
+
+            if (baseLang(result.detectedLang) === baseLang(target)) return part;
+
+            return lead + result.translated + trail;
+        }));
+
+        return translatedParts.join("");
+    }
+
+    async function translatePayload(payload) {
+        if (!payload || typeof payload.content !== "string" || !payload.content.trim()) return null;
+
+        try {
+            const translated = await withTimeout(translateOutgoingText(payload.content), OUTGOING_TIMEOUT_MS);
+            if (typeof translated !== "string" || !translated.trim()) return null;
+            if (translated === payload.content) return null;
+            return translated;
+        } catch (error) {
+            console.error("[Avia Translate] Outgoing translation failed, sending original:", error);
+            return null;
+        }
+    }
+
+    async function translateBody(body) {
+        try {
+            if (typeof body === "string") {
+                const payload = JSON.parse(body);
+                const translated = await translatePayload(payload);
+                if (translated === null) return body;
+                payload.content = translated;
+                return JSON.stringify(payload);
+            }
+
+            if (typeof FormData !== "undefined" && body instanceof FormData) {
+                const raw = body.get("payload_json");
+                if (typeof raw !== "string") return body;
+
+                const payload = JSON.parse(raw);
+                const translated = await translatePayload(payload);
+                if (translated === null) return body;
+                payload.content = translated;
+
+                const copy = new FormData();
+                for (const [key, value] of body.entries()) {
+                    if (key === "payload_json") continue;
+                    copy.append(key, value);
+                }
+                copy.append("payload_json", JSON.stringify(payload));
+                return copy;
+            }
+        } catch (error) {
+            console.error("[Avia Translate] Failed to translate outgoing body:", error);
+        }
+
+        return body;
+    }
+
+    function shouldHandle(method, url) {
+        if (!OUTGOING_ENABLED || !OUTGOING_TO) return false;
+        if (String(method || "GET").toUpperCase() !== "POST") return false;
+        return isMessageRequest(url);
+    }
+
+    const previousFetch = window.fetch;
+
+    window.fetch = async function(input, init) {
+        try {
+            const isRequest = input instanceof Request;
+            const url = isRequest ? input.url : input;
+            const method = init?.method || (isRequest ? input.method : "GET");
+
+            if (shouldHandle(method, url)) {
+                if (init && init.body != null) {
+                    const newBody = await translateBody(init.body);
+                    if (newBody !== init.body) {
+                        init = {
+                            ...init,
+                            body: newBody
+                        };
+                    }
+                } else if (isRequest && (!init || init.body === undefined)) {
+                    const request = new Request(input, init);
+                    const body = await request.clone().text();
+                    const newBody = await translateBody(body);
+
+                    if (newBody !== body) {
+                        input = new Request(request, {
+                            body: newBody
+                        });
+                        init = undefined;
+                    }
+                }
+            }
+        } catch (error) {
+            console.error("[Avia Translate] Fetch interception failed:", error);
+        }
+
+        return previousFetch.call(this, input, init);
+    };
+
+    const xhrProto = XMLHttpRequest.prototype;
+    const previousOpen = xhrProto.open;
+    const previousSend = xhrProto.send;
+
+    xhrProto.open = function(method, url, ...args) {
+        this.__aviaTranslateUrl = String(url);
+        this.__aviaTranslateMethod = String(method || "GET");
+        return previousOpen.call(this, method, url, ...args);
+    };
+
+    xhrProto.send = function(body) {
+        if (shouldHandle(this.__aviaTranslateMethod, this.__aviaTranslateUrl)) {
+            translateBody(body)
+                .catch(() => body)
+                .then((newBody) => previousSend.call(this, newBody));
+            return;
+        }
+
+        return previousSend.call(this, body);
+    };
+
+    const MODAL_ID = "avia-translate";
+
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    async function waitForAviaUI(timeout = 30000) {
+        const start = Date.now();
+        while (!window.AviaUI || typeof window.AviaUI.create !== "function") {
+            if (Date.now() - start > timeout) throw new Error("AviaUI is not available.");
+            await sleep(100);
+        }
+        return window.AviaUI;
+    }
+
+    const sortedLanguages = Object.entries(languages)
+        .sort((a, b) => a[1].localeCompare(b[1]))
+        .map(([value, label]) => ({
+            label,
+            value
+        }));
+
+    const LANGUAGE_OPTIONS = sortedLanguages;
+    const SOURCE_OPTIONS = [{
+        label: "Detect language",
+        value: AUTO
+    }, ...sortedLanguages];
+
+    function buildModalContent() {
+        return [{
+                type: "dropdown",
+                id: "incomingFrom",
+                label: "Language incoming messages are translated from",
+                value: INCOMING_FROM,
+                options: SOURCE_OPTIONS,
+                onChange: (value) => {
+                    if (!value) return;
+                    INCOMING_FROM = value;
+                    writeSetting(STORAGE_INCOMING_FROM, value);
+                }
+            },
+            {
+                type: "dropdown",
+                id: "incomingTo",
+                label: "Language incoming messages are translated to",
+                value: INCOMING_TO,
+                options: LANGUAGE_OPTIONS,
+                onChange: (value) => {
+                    if (!value) return;
+                    INCOMING_TO = value;
+                    writeSetting(STORAGE_INCOMING_TO, value);
+                }
+            },
+            {
+                type: "dropdown",
+                id: "outgoingFrom",
+                label: "Language your messages are translated from",
+                value: OUTGOING_FROM,
+                options: SOURCE_OPTIONS,
+                onChange: (value) => {
+                    if (!value) return;
+                    OUTGOING_FROM = value;
+                    writeSetting(STORAGE_OUTGOING_FROM, value);
+                }
+            },
+            {
+                type: "dropdown",
+                id: "outgoingTo",
+                label: "Language your messages are translated to",
+                value: OUTGOING_TO,
+                options: LANGUAGE_OPTIONS,
+                onChange: (value) => {
+                    if (!value) return;
+                    OUTGOING_TO = value;
+                    writeSetting(STORAGE_OUTGOING_TO, value);
+                }
+            },
+            {
+                type: "divider",
+                spacing: 0
+            },
+            {
+                type: "switch",
+                id: "autoTranslate",
+                label: "Auto Translate",
+                description: "Automatically translate your messages before sending.",
+                value: OUTGOING_ENABLED,
+                onChange: (value) => {
+                    OUTGOING_ENABLED = !!value;
+                    writeSetting(STORAGE_OUTGOING, OUTGOING_ENABLED ? "true" : "false");
+                }
+            }
+        ];
+    }
+
+    async function openTranslateModal() {
+        try {
+            const AviaUI = await waitForAviaUI();
+
+            const existing = AviaUI.get(MODAL_ID);
+            if (existing && existing.isOpen) {
+                existing.close();
+                return;
+            }
+
+            AviaUI.create({
+                type: "modal",
+                id: MODAL_ID,
+                size: "small",
+                title: "Translate",
+                content: buildModalContent()
+            });
+        } catch (error) {
+            console.error("[Avia Translate] Could not open the settings modal:", error);
+        }
     }
 
     const TOOLBAR_ID = "avia_translate";
@@ -765,15 +535,10 @@
         } = getMessageText(message);
         if (!markup || !text) return;
 
-        if (!TARGET_LANG) {
-            insertTranslationBlock(markup, "No language selected. Turn one on in Avia Translate.");
-            return;
-        }
-
         startPending();
         let result = null;
         try {
-            result = await translateWithDetect(text, TARGET_LANG);
+            result = await translateWithDetect(text, INCOMING_TO, INCOMING_FROM);
         } finally {
             endPending();
         }
@@ -782,8 +547,7 @@
 
         if (message.querySelector(".avia-inline-translation")) return;
 
-        let detectedCode = (result.detectedLang || "").toLowerCase();
-        if (detectedCode.includes("-")) detectedCode = detectedCode.split("-")[0];
+        const detectedCode = baseLang(result.detectedLang);
         const detectedName = languages[detectedCode] || detectedCode || "Unknown";
 
         insertTranslationBlock(markup, result.translated + " - Translated from " + detectedName);
