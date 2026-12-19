@@ -1,6 +1,6 @@
 /*
   @UPDATEURL: https://codeberg.org/AvaLilac/Ava-s-AviaClient-Plugins/raw/branch/main/FluxerPlugins/Translate.js
-  @VERSION: 1.5
+  @VERSION: 1.6
 */
 
 (function() {
@@ -345,6 +345,7 @@
     function buildModalContent() {
         return [{
                 type: "dropdown",
+                searchable: true,
                 id: "incomingFrom",
                 label: "Language incoming messages are translated from",
                 value: INCOMING_FROM,
@@ -357,6 +358,7 @@
             },
             {
                 type: "dropdown",
+                searchable: true,
                 id: "incomingTo",
                 label: "Language incoming messages are translated to",
                 value: INCOMING_TO,
@@ -369,6 +371,7 @@
             },
             {
                 type: "dropdown",
+                searchable: true,
                 id: "outgoingFrom",
                 label: "Language your messages are translated from",
                 value: OUTGOING_FROM,
@@ -381,6 +384,7 @@
             },
             {
                 type: "dropdown",
+                searchable: true,
                 id: "outgoingTo",
                 label: "Language your messages are translated to",
                 value: OUTGOING_TO,
