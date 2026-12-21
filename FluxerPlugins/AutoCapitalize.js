@@ -35,7 +35,7 @@
     function capitalizeContent(content) {
         if (typeof content !== "string" || !content) return content;
 
-        return content.split(/(https?:\/\/\S+)/gi).map((part, index) => {
+        return content.split(/((?:https?:\/\/|fluxer:\/\/)\S+)/gi).map((part, index) => {
             if (index % 2 === 1) return part;
 
             return part.replace(
