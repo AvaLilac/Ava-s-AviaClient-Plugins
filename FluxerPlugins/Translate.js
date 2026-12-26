@@ -1,6 +1,6 @@
 /*
   @UPDATEURL: https://codeberg.org/AvaLilac/Ava-s-AviaClient-Plugins/raw/branch/main/FluxerPlugins/Translate.js
-  @VERSION: 1.6
+  @VERSION: 1.7
 */
 
 (function() {
@@ -403,11 +403,10 @@
                 type: "switch",
                 id: "autoTranslate",
                 label: "Auto Translate",
-                description: "Automatically translate your messages before sending.",
+                description: "Automatically translate your messages before sending. You can also right-click the translate button to toggle this",
                 value: OUTGOING_ENABLED,
                 onChange: (value) => {
-                    OUTGOING_ENABLED = !!value;
-                    writeSetting(STORAGE_OUTGOING, OUTGOING_ENABLED ? "true" : "false");
+                    setAutoTranslate(value);
                 }
             }
         ];
@@ -435,14 +434,47 @@
         }
     }
 
+    const ICON_VIEWBOX = "0 0 24 24";
+
+    const TRANSLATE_ICON_PATH = "M11.9,22l4.55-12h2.1L23.1,22H21l-1.07-3.05H15.08L14,22H11.9ZM4,19L2.6,17.6l5.05-5.05q-0.88-0.88-1.59-2T4.75,8h2.1q0.5 0.97 1 1.7t1.2 1.45q0.82-0.82 1.71-2.31T12.1,6H1V4H8V2h2V4h7V6H14.1q-0.53,1.8-1.58,3.7t-2.07,2.9l2.4,2.45L12.1,17.1L9.05,13.98L4,19Zm11.7-1.8h3.6l-1.8-5.1l-1.8,5.1Z";
+
+    const AUTO_TRANSLATE_COLOUR = "#3d9e60";
+
     const TOOLBAR_ID = "avia_translate";
+
+    function toolbarIconSettings() {
+        if (OUTGOING_ENABLED) {
+            return {
+                svg: `<path fill="${AUTO_TRANSLATE_COLOUR}" d="${TRANSLATE_ICON_PATH}"/>`,
+                viewBox: ICON_VIEWBOX
+            };
+        }
+
+        return {
+            icon: "translate"
+        };
+    }
+
+    function updateToolbarIcon() {
+        window.AviaToolbar?.update?.({
+            id: TOOLBAR_ID,
+            ...toolbarIconSettings()
+        });
+    }
+
+    function setAutoTranslate(enabled) {
+        OUTGOING_ENABLED = !!enabled;
+        writeSetting(STORAGE_OUTGOING, OUTGOING_ENABLED ? "true" : "false");
+        updateToolbarIcon();
+    }
 
     function registerToolbarButton() {
         window.AviaToolbar.register({
             id: TOOLBAR_ID,
             name: "Translate",
-            icon: "translate",
-            onClick: () => openTranslateModal()
+            ...toolbarIconSettings(),
+            onClick: () => openTranslateModal(),
+            onRightClick: () => setAutoTranslate(!OUTGOING_ENABLED)
         });
     }
 
@@ -462,9 +494,6 @@
 
     const ACTION_MENU_ID = "avia_translate_message";
     const TRANSLATE_TOOLTIP_TEXT = "Translate Message";
-    const ICON_VIEWBOX = "0 0 24 24";
-
-    const TRANSLATE_ICON_PATH = "M11.9,22l4.55-12h2.1L23.1,22H21l-1.07-3.05H15.08L14,22H11.9ZM4,19L2.6,17.6l5.05-5.05q-0.88-0.88-1.59-2T4.75,8h2.1q0.5 0.97 1 1.7t1.2 1.45q0.82-0.82 1.71-2.31T12.1,6H1V4H8V2h2V4h7V6H14.1q-0.53,1.8-1.58,3.7t-2.07,2.9l2.4,2.45L12.1,17.1L9.05,13.98L4,19Zm11.7-1.8h3.6l-1.8-5.1l-1.8,5.1Z";
 
     const PENDING_ICON_PATH = "M8.06,13.06Q8.5,12.63 8.5,12T8.06,10.94T7,10.5T5.94,10.94T5.5,12t0.44,1.06T7,13.5t1.06-0.44Zm5,0Q13.5,12.63 13.5,12t-0.44-1.06T12,10.5t-1.06,0.44T10.5,12t0.44,1.06T12,13.5t1.06-0.44Zm5,0Q18.5,12.63 18.5,12t-0.44-1.06T17,10.5t-1.06,0.44T15.5,12t0.44,1.06T17,13.5t1.06-0.44ZM12,22q-2.07,0-3.9-0.79q-1.82-0.79-3.17-2.14Q3.58,17.73 2.79,15.9T2,12Q2,9.92 2.79,8.1Q3.58,6.27 4.93,4.93Q6.28,3.57 8.1,2.79Q9.93,2 12,2t3.9,0.79t3.17,2.14q1.35,1.35 2.14,3.17Q22,9.92 22,12t-0.79,3.9t-2.14,3.17q-1.35,1.35-3.17,2.14T12,22Zm0-2q3.35,0 5.68-2.32T20,12T17.68,6.32T12,4T6.33,6.32T4,12t2.33,5.68T12,20Zm0-8Z";
 
